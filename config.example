@@ -1,0 +1,4 @@
+# app.config: change it by hand or on /settings-dev
+{
+  "booking-ui": {"Title": "My salon"}
+}
