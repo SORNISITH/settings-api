@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -34,12 +35,14 @@ var pageTemplate = template.Must(template.New("settings").Parse(pageHTML))
 
 // field [Private]: one setting on the page.
 type field struct {
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	Code  any    `json:"code"` // value from main.go, null = empty
-	Value any    `json:"value"`
-	Set   bool   `json:"set"` // the file has it
-	Note  string `json:"note"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	Code    any      `json:"code"` // value from main.go, null = empty
+	Value   any      `json:"value"`
+	Set     bool     `json:"set"` // the file has it
+	Note    string   `json:"note"`
+	Online  any      `json:"online"`  // value online, null = the same
+	Choices []string `json:"choices"` // from a comment like "auto" (default) | "dark"
 }
 
 // group [Private]: one module on the page.
@@ -50,10 +53,23 @@ type group struct {
 	Secret []string `json:"secret"` // set in .env
 }
 
+var (
+	choice     = regexp.MustCompile(`"([^"\s]+)"`)
+	choiceNote = regexp.MustCompile(`^"[^"\s]+"( \([^)]*\))?( \| "[^"\s]+"( \([^)]*\))?)+`)
+)
+
+// choices [Private]: the values in a comment like "auto" (default) | "light" | "dark".
+func choices(note string) (names []string) {
+	for _, one := range choice.FindAllStringSubmatch(choiceNote.FindString(note), -1) {
+		names = append(names, one[1])
+	}
+	return names
+}
+
 // mount [Private]: adds the page.
 func (m *Module) mount() error {
 	c := m.config
-	if !c.Dev || gin.Mode() == gin.ReleaseMode {
+	if !m.dev() {
 		return nil
 	}
 	if c.Router == nil {
@@ -111,6 +127,12 @@ func (m *Module) groups(values Values) []group {
 				if raw, ok := values[u.name][f.Name]; ok {
 					one.Value, one.Set = raw, true
 				}
+				if raw, ok := m.online[u.name][f.Name]; ok {
+					one.Online = raw
+				}
+				if kind == "text" {
+					one.Choices = choices(note)
+				}
 				g.Fields = append(g.Fields, one)
 			}
 		}
@@ -124,7 +146,7 @@ func (m *Module) handlePage(c *gin.Context) {
 	content, err := m.content()
 	var values Values
 	if err == nil {
-		values, err = parse(content)
+		values, _, err = parse(content)
 	}
 	if err != nil {
 		c.String(http.StatusInternalServerError, "%s: %v", m.config.File, err)
@@ -197,7 +219,7 @@ func (m *Module) readNotes() map[string]string {
 				if s, ok := spec.Type.(*ast.StructType); ok {
 					for _, f := range s.Fields.List {
 						for _, id := range f.Names {
-							notes[path+"."+spec.Name.Name+"."+id.Name] = strings.Join(strings.Fields(f.Doc.Text()+" "+f.Comment.Text()), " ")
+							notes[path+"."+spec.Name.Name+"."+id.Name] = strings.TrimPrefix(strings.Join(strings.Fields(f.Doc.Text()+" "+f.Comment.Text()), " "), id.Name+": ")
 						}
 					}
 				}

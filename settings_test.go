@@ -1,6 +1,7 @@
 package settingsapi
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -190,5 +191,68 @@ func TestOnly(t *testing.T) {
 	}
 	if err := m.Read("other", &cfg, "Feee"); err == nil {
 		t.Error("a wrong name in Read works")
+	}
+}
+
+type choosy struct {
+	Theme string // "auto" (default) | "light" | "dark"
+	Mark  string // "/x", like "a" | "b"
+	Token string
+}
+
+func TestOnline(t *testing.T) {
+	const content = `{"shop": {"Title": "Test", "Fee": 1}, "online": {"shop": {"Title": "Real"}}}`
+	for dev, want := range map[bool]string{true: "Test", false: "Real"} {
+		m, cfg := New(Config{Router: gin.New(), File: file(t, content), Dev: dev}), shop{}
+		if err := errors.Join(m.Read("shop", &cfg), m.Init()); err != nil || cfg.Title != want || cfg.Fee != 1 {
+			t.Error(dev, cfg.Title, cfg.Fee, err)
+		}
+	}
+	for wrong, want := range map[string]string{
+		`{"online": {"shop": {"Titel": "x"}}}`:  "online: shop has no setting",
+		`{"online": {"shop": "x"}}`:             "needs its settings",
+		`{"online": {"shop": {"APIKey": "x"}}}`: "is a secret",
+		`{"online": {"other": {}}}`:             "does not read \"other\"",
+	} {
+		m, cfg := New(Config{Router: gin.New(), File: file(t, wrong), Dev: true}), shop{}
+		err := m.Read("shop", &cfg)
+		if err == nil {
+			err = m.Init()
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Error(wrong, err)
+		}
+	}
+	path := file(t, content)
+	m, cfg := New(Config{Router: gin.New(), File: path, Dev: true}), shop{}
+	if err := m.Read("shop", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(Values{"shop": {"Fee": []byte("9")}}, m.started); err != nil {
+		t.Fatal(err)
+	}
+	next, saved := New(Config{File: path}), shop{}
+	if err := next.Read("shop", &saved); err != nil || saved.Title != "Real" || saved.Fee != 9 {
+		t.Errorf("a save lost the online part: %+v %v", saved, err)
+	}
+}
+
+func TestPrint(t *testing.T) {
+	m := New(Config{File: file(t, `{"choosy": {"Theme": "dark"}, "online": {"choosy": {"Theme": "light"}}}`)})
+	cfg := choosy{Token: "very-secret"}
+	if err := m.Read("choosy", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := m.Print(&out); err != nil || !strings.Contains(out.String(), `Theme  "dark", online "light"`) || strings.Contains(out.String(), "secret") {
+		t.Error(out.String(), err)
+	}
+	if got := choices(`"auto" (default) | "light" | "dark"`); strings.Join(got, " ") != "auto light dark" {
+		t.Error(got)
+	}
+	for _, note := range []string{`"/api/files", like "a" | "b"`, `"USD" (default), prices in cents; "KHR" in riel`, ""} {
+		if got := choices(note); got != nil {
+			t.Error(note, got)
+		}
 	}
 }

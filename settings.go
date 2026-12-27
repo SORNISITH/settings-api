@@ -50,6 +50,7 @@ type Module struct {
 	mu      sync.Mutex
 	started string // version of the file this app runs with
 	values  Values
+	online  Values // the part "online" of the file
 	err     error
 	read    []used
 	notes   func() map[string]string
@@ -84,7 +85,7 @@ func New(config Config) *Module {
 		content, m.err = m.content()
 	}
 	if m.err == nil {
-		m.values, m.err = parse(content)
+		m.values, m.online, m.err = parse(content)
 	}
 	if m.err != nil {
 		m.err = fmt.Errorf("settings-api: %s: %w", config.File, m.err)
@@ -120,6 +121,15 @@ func (m *Module) Read(name string, target any, only ...string) error {
 	if err := apply(name, next, only, m.values[name]); err != nil {
 		return fmt.Errorf("settings-api: %s: %w", m.config.File, err)
 	}
+	// also checked on this computer, so a mistake does not wait until the app is online
+	online := reflect.New(code.Type()).Elem()
+	online.Set(next)
+	if err := apply(name, online, only, m.online[name]); err != nil {
+		return fmt.Errorf("settings-api: %s: %s: %w", m.config.File, onlineName, err)
+	}
+	if !m.dev() {
+		next = online
+	}
 	m.read = append(m.read, used{name, code, only})
 	v.Elem().Set(next)
 	return nil
@@ -130,7 +140,7 @@ func (m *Module) Init() error {
 	if m.err != nil {
 		return m.err
 	}
-	for _, name := range slices.Sorted(maps.Keys(m.values)) {
+	for _, name := range append(slices.Sorted(maps.Keys(m.values)), slices.Sorted(maps.Keys(m.online))...) {
 		if !slices.ContainsFunc(m.read, func(u used) bool { return u.name == name }) {
 			return fmt.Errorf("settings-api: %s: this app does not read %q, it reads: %s", m.config.File, name, strings.Join(m.names(), ", "))
 		}
@@ -142,7 +152,7 @@ func (m *Module) Init() error {
 func (m *Module) Save(values Values, from string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	clean := Values{}
+	clean := map[string]any{}
 	for name, fields := range values {
 		at := slices.IndexFunc(m.read, func(u used) bool { return u.name == name })
 		if at < 0 {
@@ -162,6 +172,14 @@ func (m *Module) Save(values Values, from string) (string, error) {
 	}
 	if version(old) != from {
 		return "", ErrChanged
+	}
+	// the page does not change the part "online"
+	_, online, err := parse(old)
+	if err != nil {
+		return "", err
+	}
+	if len(online) > 0 {
+		clean[onlineName] = online
 	}
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
@@ -195,20 +213,34 @@ func (m *Module) names() (names []string) {
 	return names
 }
 
-// parse [Private]: reads the text of the file.
-func parse(content []byte) (Values, error) {
-	values := Values{}
+// onlineName [Private]: the part of the file with values that win when the app is online.
+const onlineName = "online"
+
+// dev [Private]: true on the computer of the developer.
+func (m *Module) dev() bool { return m.config.Dev && gin.Mode() != gin.ReleaseMode }
+
+// parse [Private]: reads the text of the file: the values, and the ones for online.
+func parse(content []byte) (values, online Values, err error) {
+	values, online = Values{}, Values{}
 	if len(bytes.TrimSpace(content)) == 0 {
-		return values, nil
+		return values, online, nil
 	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	if err := decoder.Decode(&values); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return nil, errors.New("there is text after the last }")
+		return nil, nil, errors.New("there is text after the last }")
 	}
-	return values, nil
+	for name, raw := range values[onlineName] {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, nil, fmt.Errorf(`online: %q needs its settings, like {"online": {"file-ui": {"Title": "My files"}}}`, name)
+		}
+		online[name] = fields
+	}
+	delete(values, onlineName)
+	return values, online, nil
 }
 
 // version [Private]: changes with the content.

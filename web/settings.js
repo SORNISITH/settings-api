@@ -21,6 +21,11 @@ function control(f, id) {
     const e = el('select', { id }, new Option(`not set${f.code ? ' (true in main.go)' : ''}`, ''), new Option('true', 'true'), new Option('false', 'false'));
     e.value = now; return e;
   }
+  if (f.choices) {
+    const names = now && !f.choices.includes(now) ? [now, ...f.choices] : f.choices;
+    const e = el('select', { id }, new Option(`not set${f.code ? ` (${f.code} in main.go)` : ''}`, ''), ...names.map(n => new Option(n, n)));
+    e.value = now; return e;
+  }
   const many = f.kind === 'list' || f.kind === 'words' || f.name === 'CSS', e = el(many ? 'textarea' : 'input', { id, placeholder: show(f.kind, f.code) || hints[f.kind] || '' });
   if (many) e.rows = Math.min(8, Math.max(2, now.split('\n').length)); else if (f.kind === 'number') e.inputMode = 'decimal';
   e.value = now; return e;
@@ -33,6 +38,7 @@ for (const m of DATA.modules) {
     const id = `${m.name}.${f.name}`, input = control(f, id), note = el('p', { id: id + '.note' });
     if (f.code != null) note.append(el('b', { textContent: 'from main.go' }), f.note ? ' · ' : '');
     note.append(f.note);
+    if (f.online != null) note.append(el('b', { textContent: ` · online: ${show(f.kind, f.online)}` }));
     input.setAttribute('aria-describedby', note.id);
     const row = el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: f.name }), input, note);
     inputs.push({ module: m.name, field: f, input, row, box, was: input.value });

@@ -59,6 +59,19 @@ err = bookingapi.New(cfg).Init()
 | `[]string` | `["Ann", "Bob"]` |
 | `map[string]string` | `{"Save": "OK"}` |
 
+### Other values online
+
+The part `online` wins when the app is online (`Dev` is `false`, or `GIN_MODE=release`). It is checked on your computer too.
+
+```json
+{
+  "file-api": {"MaxFiles": 10},
+  "online": {
+    "file-api": {"MaxFiles": 500}
+  }
+}
+```
+
 ## Custom
 
 ```go
@@ -78,6 +91,7 @@ settingsapi.Config{Router: r, Built: built, Dev: os.Getenv("GIN_MODE") != "relea
 func New(config Config) *Module
 func (m *Module) Read(name string, target any, only ...string) error
 func (m *Module) Init() error
+func (m *Module) Print(w io.Writer) error // every setting: name, value now, explanation
 func (m *Module) Save(values Values, from string) (string, error)
 ```
 
@@ -90,6 +104,8 @@ func (m *Module) Save(values Values, from string) (string, error)
 
 ## Limits
 
+- A field with a comment like `"auto" (default) | "light" | "dark"` is a menu on the page; the file takes other texts too.
+- The page shows the part `online`, change it in the file.
 - A saved value works after the app starts again.
 - Lists and maps of other structs, for example `Services` or `Products`, are set in Go.
 - The page shows values of the Go code in the browser, but never the ones that look like a secret.
