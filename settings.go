@@ -59,6 +59,7 @@ type Module struct {
 type used struct {
 	name string
 	code reflect.Value
+	only []string // settings that can be changed, all when empty
 }
 
 // ErrChanged [Public]: the file was changed by somebody else.
@@ -66,6 +67,9 @@ var ErrChanged = errors.New("app.config was changed by somebody else, reload the
 
 // secretName [Private]: fields that belong in .env.
 var secretName = regexp.MustCompile(`(Password|Secret|Token|Keys?|DSN)$`)
+
+// databaseName [Private]: fields that belong to the database; another table looks like lost data.
+var databaseName = regexp.MustCompile(`^(Dialect|TablePrefix|\w*Table)$`)
 
 // New [Public]: reads the file; Read and Init return its mistakes.
 func New(config Config) *Module {
@@ -90,8 +94,8 @@ func New(config Config) *Module {
 	return m
 }
 
-// Read [Public]: puts the values of the file into a Config; target is a pointer, name is any name, mostly the module.
-func (m *Module) Read(name string, target any) error {
+// Read [Public]: puts the values of the file into a Config; only = the settings that can be changed, without it all.
+func (m *Module) Read(name string, target any, only ...string) error {
 	if m.err != nil {
 		return m.err
 	}
@@ -108,10 +112,15 @@ func (m *Module) Read(name string, target any) error {
 	code.Set(v.Elem())
 	next := reflect.New(code.Type()).Elem()
 	next.Set(code)
-	if err := apply(name, next, m.values[name]); err != nil {
+	for _, setting := range only {
+		if !slices.Contains(settable(code.Type(), nil), setting) {
+			return fmt.Errorf("settings-api: %s: %q in Read is not a setting", name, setting)
+		}
+	}
+	if err := apply(name, next, only, m.values[name]); err != nil {
 		return fmt.Errorf("settings-api: %s: %w", m.config.File, err)
 	}
-	m.read = append(m.read, used{name, code})
+	m.read = append(m.read, used{name, code, only})
 	v.Elem().Set(next)
 	return nil
 }
@@ -140,7 +149,7 @@ func (m *Module) Save(values Values, from string) (string, error) {
 			return "", fmt.Errorf("this app does not read %q", name)
 		}
 		test := reflect.New(m.read[at].code.Type()).Elem()
-		if err := apply(name, test, fields); err != nil {
+		if err := apply(name, test, m.read[at].only, fields); err != nil {
 			return "", err
 		}
 		if len(fields) > 0 {
@@ -214,7 +223,7 @@ var durationType = reflect.TypeFor[time.Duration]()
 func kindOf(f reflect.StructField) string {
 	t := f.Type
 	switch {
-	case f.Name == "Dialect": // belongs to DB
+	case databaseName.MatchString(f.Name):
 		return ""
 	case t == durationType:
 		return "time"
@@ -233,17 +242,17 @@ func kindOf(f reflect.StructField) string {
 }
 
 // apply [Private]: writes values into a Config.
-func apply(name string, config reflect.Value, values map[string]json.RawMessage) error {
+func apply(name string, config reflect.Value, only []string, values map[string]json.RawMessage) error {
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		field, ok := config.Type().FieldByName(key)
 		if !ok || !field.IsExported() || field.Anonymous || len(field.Index) != 1 {
-			return fmt.Errorf("%s has no setting %q, it has: %s", name, key, strings.Join(settable(config.Type()), ", "))
+			return fmt.Errorf("%s has no setting %q, it has: %s", name, key, strings.Join(settable(config.Type(), only), ", "))
 		}
 		if secretName.MatchString(key) {
 			return fmt.Errorf("%s: %s is a secret, put it in .env", name, key)
 		}
 		kind, raw, target := kindOf(field), values[key], reflect.New(field.Type)
-		if kind == "" {
+		if kind == "" || len(only) > 0 && !slices.Contains(only, key) {
 			return fmt.Errorf("%s: %s can only be set in Go", name, key)
 		}
 		var err error
@@ -270,9 +279,9 @@ func apply(name string, config reflect.Value, values map[string]json.RawMessage)
 var examples = map[string]string{"text": `a text, like "My shop"`, "number": "a number, like 30", "bool": "true or false", "time": `a time, like "24h" or "10m"`, "list": `a list, like ["a", "b"]`, "words": `pairs, like {"Save": "OK"}`}
 
 // settable [Private]: names of the settings that can be in the file.
-func settable(t reflect.Type) (names []string) {
+func settable(t reflect.Type, only []string) (names []string) {
 	for field := range fields(t) {
-		if kindOf(field) != "" && !secretName.MatchString(field.Name) {
+		if kindOf(field) != "" && !secretName.MatchString(field.Name) && (len(only) == 0 || slices.Contains(only, field.Name)) {
 			names = append(names, field.Name)
 		}
 	}

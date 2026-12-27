@@ -44,7 +44,7 @@ err = bookingapi.New(cfg).Init()
 
 | What | Where |
 | --- | --- |
-| `Router` `DB` `Auth` `Admin` `UI`, functions | `main.go` |
+| `Router` `DB` `Dialect` `Table` `Auth` `Admin` `UI`, functions | `main.go` |
 | Titles, addresses, limits, languages, on/off | `app.config` |
 | Passwords, keys, tokens | `.env`; the file refuses fields that end with `Password` `Secret` `Token` `Key` `Keys` `DSN` |
 
@@ -68,6 +68,7 @@ var built []byte // the settings go online inside the program
 settingsapi.Config{Router: r, Built: built, Dev: os.Getenv("GIN_MODE") != "release"}
 ```
 
+- Only some settings: `settings.Read("file-api", &files, "MaxSize", "MaxFiles")`; take this when your pages use its address.
 - One module two times: `settings.Read("comment-ui/blog", &blog)`, `settings.Read("comment-ui/shop", &shop)`.
 - Your own settings: any struct, `settings.Read("my-app", &mine)`.
 
@@ -75,7 +76,7 @@ settingsapi.Config{Router: r, Built: built, Dev: os.Getenv("GIN_MODE") != "relea
 
 ```go
 func New(config Config) *Module
-func (m *Module) Read(name string, target any) error
+func (m *Module) Read(name string, target any, only ...string) error
 func (m *Module) Init() error
 func (m *Module) Save(values Values, from string) (string, error)
 ```

@@ -14,19 +14,20 @@ import (
 )
 
 type shop struct {
-	Router  gin.IRouter
-	Title   string
-	Dialect string
-	Fee     int
-	Small   uint8
-	Rate    float64
-	Open    bool
-	Every   time.Duration
-	Staff   []string
-	Texts   map[string]string
-	OnSale  func()
-	APIKey  string
-	hidden  string
+	Router     gin.IRouter
+	Title      string
+	Dialect    string
+	UsersTable string
+	Fee        int
+	Small      uint8
+	Rate       float64
+	Open       bool
+	Every      time.Duration
+	Staff      []string
+	Texts      map[string]string
+	OnSale     func()
+	APIKey     string
+	hidden     string
 }
 
 func file(t *testing.T, content string) string {
@@ -57,19 +58,20 @@ func TestRead(t *testing.T) {
 
 func TestMistakes(t *testing.T) {
 	for content, want := range map[string]string{
-		`{"shop": {"Titel": "x"}}`:     `no setting "Titel", it has: Title, Fee`,
-		`{"shop": {"hidden": "x"}}`:    "no setting",
-		`{"shop": {"Fee": "5"}}`:       "a number, like 30",
-		`{"shop": {"Fee": 1.5}}`:       "a number",
-		`{"shop": {"Small": 300}}`:     "a number",
-		`{"shop": {"Every": 5}}`:       `a time, like "24h"`,
-		`{"shop": {"Title": null}}`:    "a text",
-		`{"shop": {"OnSale": "x"}}`:    "only be set in Go",
-		`{"shop": {"Dialect": "x"}}`:   "only be set in Go",
-		`{"shop": {"APIKey": "x"}}`:    "put it in .env",
-		`{"shpo": {"Title": "x"}}`:     `does not read "shpo", it reads: shop`,
-		`{"shop": {"Title": "x"}`:      "unexpected EOF",
-		`{"shop": {"Title": "x"}} yes`: "after the last }",
+		`{"shop": {"Titel": "x"}}`:      `no setting "Titel", it has: Title, Fee`,
+		`{"shop": {"hidden": "x"}}`:     "no setting",
+		`{"shop": {"Fee": "5"}}`:        "a number, like 30",
+		`{"shop": {"Fee": 1.5}}`:        "a number",
+		`{"shop": {"Small": 300}}`:      "a number",
+		`{"shop": {"Every": 5}}`:        `a time, like "24h"`,
+		`{"shop": {"Title": null}}`:     "a text",
+		`{"shop": {"OnSale": "x"}}`:     "only be set in Go",
+		`{"shop": {"Dialect": "x"}}`:    "only be set in Go",
+		`{"shop": {"UsersTable": "x"}}`: "only be set in Go",
+		`{"shop": {"APIKey": "x"}}`:     "put it in .env",
+		`{"shpo": {"Title": "x"}}`:      `does not read "shpo", it reads: shop`,
+		`{"shop": {"Title": "x"}`:       "unexpected EOF",
+		`{"shop": {"Title": "x"}} yes`:  "after the last }",
 	} {
 		m, cfg := New(Config{File: file(t, content)}), shop{Title: "old"}
 		err := m.Read("shop", &cfg)
@@ -128,7 +130,7 @@ func TestPage(t *testing.T) {
 	}
 	r, m := open(Config{Dev: true})
 	page := do(r, "GET", "", nil).Body.String()
-	for _, want := range []string{`"value":"Sok"`, `"code":5`, `"go":["Router","Dialect","OnSale"]`, `"secret":["APIKey"]`, "who can open the page"} {
+	for _, want := range []string{`"value":"Sok"`, `"code":5`, `"go":["Router","Dialect","UsersTable","OnSale"]`, `"secret":["APIKey"]`, "who can open the page"} {
 		if want == "who can open the page" {
 			want = `/settings-dev\" (default)`
 		}
@@ -172,5 +174,21 @@ func TestPage(t *testing.T) {
 	defer gin.SetMode(gin.TestMode)
 	if r, _ := open(Config{Dev: true}); do(r, "GET", "", nil).Code != 404 {
 		t.Error("a page online")
+	}
+}
+
+func TestOnly(t *testing.T) {
+	m, cfg := New(Config{File: file(t, `{"shop": {"Fee": 5}}`)}), shop{}
+	if err := m.Read("shop", &cfg, "Title"); err == nil || !strings.Contains(err.Error(), "Fee can only be set in Go") {
+		t.Error(err)
+	}
+	if err := m.Read("shop", &cfg, "Fee", "Title"); err != nil || cfg.Fee != 5 {
+		t.Error(cfg.Fee, err)
+	}
+	if _, err := m.Save(Values{"shop": {"Open": []byte("true")}}, m.started); err == nil {
+		t.Error("the page saves a setting that the app does not offer")
+	}
+	if err := m.Read("other", &cfg, "Feee"); err == nil {
+		t.Error("a wrong name in Read works")
 	}
 }

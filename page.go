@@ -99,7 +99,7 @@ func (m *Module) groups(values Values) []group {
 			case strings.Contains(note, "Deprecated:"):
 			case secretName.MatchString(f.Name):
 				g.Secret = append(g.Secret, f.Name)
-			case kind == "":
+			case kind == "" || len(u.only) > 0 && !slices.Contains(u.only, f.Name):
 				g.Go = append(g.Go, f.Name)
 			default:
 				one := field{Name: f.Name, Kind: kind, Note: note}
