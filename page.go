@@ -9,7 +9,6 @@ import (
 	"go/parser"
 	"go/token"
 	"html/template"
-	"net"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SORNISITH/kit"
 	"github.com/gin-gonic/gin"
 )
 
@@ -86,22 +86,7 @@ func (m *Module) mount() error {
 }
 
 // local [Private]: allows a browser on this computer, not behind a proxy and not with the name of another site.
-func local(c *gin.Context) bool {
-	for _, name := range []string{"X-Forwarded-For", "X-Real-IP", "Forwarded", "CF-Connecting-IP"} {
-		if c.GetHeader(name) != "" {
-			return false
-		}
-	}
-	loopback := func(address string) bool {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			host = strings.Trim(address, "[]")
-		}
-		ip := net.ParseIP(host)
-		return host == "localhost" || ip != nil && ip.IsLoopback()
-	}
-	return loopback(c.Request.RemoteAddr) && loopback(c.Request.Host)
-}
+func local(c *gin.Context) bool { return kit.Local(c.Request) }
 
 // groups [Private]: all modules with the values of the file.
 func (m *Module) groups(values Values) []group {

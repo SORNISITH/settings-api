@@ -2,7 +2,10 @@ module github.com/SORNISITH/settings-api
 
 go 1.27.5
 
-require github.com/gin-gonic/gin v1.12.0
+require (
+	github.com/SORNISITH/kit v0.2.0
+	github.com/gin-gonic/gin v1.12.0
+)
 
 require (
 	github.com/bytedance/gopkg v0.1.3 // indirect
@@ -35,3 +38,5 @@ require (
 	golang.org/x/text v0.34.0 // indirect
 	google.golang.org/protobuf v1.36.10 // indirect
 )
+
+replace github.com/SORNISITH/kit => ../kit
