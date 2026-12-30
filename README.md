@@ -1,5 +1,7 @@
 # settings-api: One settings file for all modules
 
+**[Example](https://sornisith.github.io/example/settings-api)**
+
 Change titles, addresses, limits and languages of all modules in one file, `app.config`, without Go code. A page on your computer shows every setting with its explanation. A wrong name or value stops the start with a clear message.
 
 ![Settings page](screenshot.png)
